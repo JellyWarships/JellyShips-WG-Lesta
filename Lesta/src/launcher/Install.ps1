@@ -408,6 +408,18 @@ function Install-Mod($layout, $package, [string]$portal, [string]$sourcePortal) 
         foreach ($member in @('Main.py','Q-Bounce.ps1','Beat.seq','settings.txt','effects.txt','music\tracks.json')) {
             if (![IO.File]::Exists((Join-Path $stage $member))) { throw '安装资源不完整，请重新下载玩家包。' }
         }
+        if (Get-ChildItem -LiteralPath (Join-Path $stage 'music') -Filter '*.mp3' -File) {
+            # Read-BuiltInMusicTracks prepares aligned playback files in a child process,
+            # releasing decoder DLLs before the installation directory is renamed.
+            . (Join-Path $stage 'GameMusicFiles.ps1')
+            $tracks = @(Read-BuiltInMusicTracks)
+            foreach ($track in $tracks) {
+                if ([IO.Path]::GetDirectoryName($track.path) -ne $gameMusicRuntime) { continue }
+                $name = $track.path.Substring($stage.Length + 1)
+                $members += $name
+                [IO.File]::AppendAllText((Join-Path $stage 'launcher-files.tsv'), (Get-InstallHash $track.path) + [char]9 + $name + [Environment]::NewLine)
+            }
+        }
         $legacy = Join-Path $portal '旧设置'
         if ($record) {
             $signal = Stop-ModHost $layout
@@ -490,6 +502,8 @@ function Uninstall-Mod($layout) {
                 }
             } elseif ($name -notin 'uninstall.request','launcher-files.tsv' -and ($owned.Contains($name) -or $name -in $playerFiles -or
                       $name -in @('editor.lock','music\runtime\host.lock','music\runtime\status.json','music\runtime\command.json','music\runtime\session.json') -or
+                      ($name -cmatch '^music\\runtime\\builtin-([a-z0-9-]+)\.wav$' -and $name -notin $record.files -and
+                       ('music\' + $Matches[1] + '.mp3') -in $record.files) -or
                       $name -cmatch '^music\\runtime\\end-[a-f0-9]{32}\.request$')) {
                 [IO.File]::Delete($item.FullName)
             }

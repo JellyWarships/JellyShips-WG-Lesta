@@ -97,7 +97,16 @@ function Get-ConfiguredMusicTrackId($preferences, [string]$defaultTrack) {
 
 function Read-BuiltInMusicTracks {
     foreach ($track in (Read-GameMusicJson (Join-Path $gameMusicRoot 'tracks.json'))) {
-        $track | Add-Member -NotePropertyName path -NotePropertyValue (Join-Path $gameMusicRoot ($track.id + '.wav')) -PassThru
+        $path = Join-Path $gameMusicRoot ($track.id + '.wav')
+        if ([IO.File]::Exists((Join-Path $gameMusicRoot ($track.id + '.mp3')))) {
+            $path = Join-Path $gameMusicRuntime ('builtin-' + $track.id + '.wav')
+            if (![IO.File]::Exists($path)) {
+                # Older launchers can install a new payload before switching launcher versions.
+                & $gameMusicWindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Prepare-BuiltInMusic.ps1')
+                if ($LASTEXITCODE -ne 0 -or ![IO.File]::Exists($path)) { throw '内置歌曲解码失败。' }
+            }
+        }
+        $track | Add-Member -NotePropertyName path -NotePropertyValue $path -PassThru
     }
 }
 

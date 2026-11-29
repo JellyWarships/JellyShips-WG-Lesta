@@ -21,7 +21,7 @@
 python build.py --audio "<音频目录>"
 ```
 
-构建会核对音频指纹，再解码成游戏需要的WAV。FFmpeg未加入PATH时可用`--ffmpeg`指定程序路径。
+构建会核对音频指纹，《朋友的酒（DJ版）》直接打入原MP3，《邦友的酒》由定稿转为256 kbps MP3。包内为每首歌保存一小段来自原始鼓点的PCM，安装时用Windows解码器还原为48 kHz立体声WAV，通过这段波形校正编码延迟，再裁到原剪辑帧数。玩家无需安装FFmpeg。FFmpeg未加入PATH时可用`--ffmpeg`指定程序路径。
 
 若已有同版完整玩家包，可直接复用其中两首已对拍音轨。下面的命令读取旧包的音频，其他运行文件使用当前目录的源码与资源。
 
@@ -29,7 +29,7 @@ python build.py --audio "<音频目录>"
 python build.py --audio "D:\Downloads\26.11.0.zip"
 ```
 
-也可以将这版玩家包里的`music/bangyou.wav`与`music/friends-dj.wav`放在同一个目录，用`--audio`指向该目录。两首歌均为48 kHz、双声道、16位PCM。拍点、采样帧数和曲名在`src/music/tracks.json`。默认输出到`dist/`，可用`--output`指定其他位置。
+旧版完整包可保留其WAV格式重新构建。也可以将旧版玩家包里的`music/bangyou.wav`与`music/friends-dj.wav`放在同一个目录，用`--audio`指向该目录。两首歌均为48 kHz、双声道、16位PCM。拍点、采样帧数和曲名在`src/music/tracks.json`。默认输出到`dist/`，可用`--output`指定其他位置。
 
 ## GitHub Releases发布约定
 

@@ -35,46 +35,73 @@ def read_release():
     return dict(release, version=f"{series}.{release['revision']}")
 
 
-def soundtrack(source, track, name, ffmpeg, staging):
+def archive_soundtrack(archive, prefix, track):
+    base = prefix + "music/" + track["id"]
+    if base + ".mp3" in archive.namelist():
+        metadata = json.loads(archive.read(prefix + "music/tracks.json"))
+        previous = next((item for item in metadata if item["id"] == track["id"]), None)
+        if not previous or any(previous[key] != track[key] for key in ("sha256", "frames", "drumFrame")):
+            raise ValueError(f"Compressed track has a different edit or beat reference: {track['id']}")
+        return {ext: archive.read(base + ext) for ext in (".mp3", ".anchor")}
+    return {".wav": archive.read(base + ".wav")}
+
+
+def soundtrack(source, track, ffmpeg, staging):
+    track_id = track["id"]
     if source.is_file():
         with ZipFile(source) as base:
-            member = "music/" + name
             for archive in (PAYLOAD, PREVIOUS_PORTAL + "组件/资源包.zip"):
                 if archive in base.namelist():
                     with ZipFile(BytesIO(base.read(archive))) as payload:
-                        return payload.read(member)
+                        return archive_soundtrack(payload, "", track)
             for prefix in (LOOSE_MOD, PREVIOUS_PORTAL + "模组文件/", LEGACY_MOD):
-                if prefix + member in base.namelist():
-                    return base.read(prefix + member)
-            raise ValueError(f"Soundtrack missing from player ZIP: {name}")
-    wav = source / name
+                if prefix + "music/" + track_id + ".wav" in base.namelist():
+                    return archive_soundtrack(base, prefix, track)
+            raise ValueError(f"Soundtrack missing from player ZIP: {track_id}")
+    wav = source / (track_id + ".wav")
     if wav.is_file():
-        return wav.read_bytes()
+        return {".wav": wav.read_bytes()}
     original = source / track["source"]
     if not original.exists():
         original = source / (track["title"] + original.suffix)
     if sha256(original.read_bytes()).hexdigest() != track["sha256"]:
         raise ValueError(f"Soundtrack differs from the approved cut: {original.name}")
     with TemporaryDirectory(dir=staging) as folder:
-        decoded = Path(folder) / name
-        subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-i", str(original),
-                        "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
-                        str(decoded)], check=True)
-        return decoded.read_bytes()
+        decoded = Path(folder) / "reference.wav"
+        command = [ffmpeg, "-nostdin", "-loglevel", "error", "-i"]
+        subprocess.run(command + [str(original), "-map", "0:a:0", "-ar", "48000", "-ac", "2",
+                                  "-c:a", "pcm_s16le", str(decoded)], check=True)
+        with wave.open(str(decoded)) as reference:
+            check_pcm(reference, track)
+            reference.setpos(track["drumFrame"])
+            anchor = reference.readframes(1024)
+        if original.suffix.lower() == ".mp3":
+            encoded = original
+        else:
+            encoded = Path(folder) / "soundtrack.mp3"
+            subprocess.run(command + [str(decoded), "-map_metadata", "-1", "-c:a", "libmp3lame",
+                                      "-b:a", "256k", str(encoded)], check=True)
+        return {".mp3": encoded.read_bytes(), ".anchor": anchor}
+
+
+def check_pcm(wav, track):
+    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) != (
+        48000, 2, 2, track["frames"]
+    ):
+        raise ValueError(f"Soundtrack does not match tracks.json: {track['id']}")
 
 
 def add_music(package, source, ffmpeg, staging):
     tracks = json.loads((ROOT / "src/music/tracks.json").read_text(encoding="utf-8"))
     for track in tracks:
-        name = track["id"] + ".wav"
-        member = "music/" + name
-        data = soundtrack(source, track, name, ffmpeg, staging)
-        with wave.open(BytesIO(data)) as wav:
-            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) != (
-                48000, 2, 2, track["frames"]
-            ):
-                raise ValueError(f"Soundtrack does not match tracks.json: {name}")
-        package.writestr(member, data)
+        files = soundtrack(source, track, ffmpeg, staging)
+        if ".wav" in files:
+            with wave.open(BytesIO(files[".wav"])) as wav:
+                check_pcm(wav, track)
+        elif len(files[".anchor"]) != 4096:
+            raise ValueError(f"Invalid beat reference: {track['id']}")
+        for ext, data in files.items():
+            package.writestr("music/" + track["id"] + ext, data)
 
 
 def player_guide():
